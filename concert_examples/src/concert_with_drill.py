@@ -1,8 +1,11 @@
 from modular.URDF_writer import *
 
+# If launched with --quiet flag, suppress stdout (e.g. for use in ROS2 launch files)
+cli_args = UrdfWriter.parse_generator_cli_args()
+quiet_mode = cli_args.quiet
 
 # create UrdfWriter object and joint map to store homing values
-urdf_writer = UrdfWriter(speedup=True, floating_base=True)
+urdf_writer = UrdfWriter(speedup=True, floating_base=True, quiet=quiet_mode)
 homing_joint_map = {}
 
 # add mobile base
@@ -78,5 +81,6 @@ urdf_writer.add_module('concert/module_drill_concert.json')
 # drillbit
 # urdf_writer.add_simple_ee(z_offset=0.30, radius=0.01, name='drillbit')
 urdf_writer.add_drillbit(length=0.27, radius=0.012, mass=0.1)
+
 
 urdf_writer.write_file_to_stdout(homing_joint_map)
