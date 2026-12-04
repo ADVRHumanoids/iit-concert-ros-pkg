@@ -57,7 +57,7 @@ ros2 launch concert_cartesio concert.launch.py xbot:=true
 ### concert_gazebo
 
 Gazebo simulation world files, model database, and launch files.
-`config/` holds the XBot2 configuration used in simulation (`modular.yaml`,
+`config/` holds the XBot2 configuration used in simulation (`xbot2_basic.yaml`,
 HAL for Gazebo and dummy, GUI server configuration).
 
 ### concert_mujoco

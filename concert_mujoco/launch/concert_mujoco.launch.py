@@ -17,7 +17,7 @@ def generate_launch_description():
     args = [
         DeclareLaunchArgument('xbot2', default_value='true'),
         DeclareLaunchArgument('xbot2_gui', default_value='true'),
-        DeclareLaunchArgument('xbot2_config', default_value=os.path.join(share, 'config', 'modular.yaml')),
+        DeclareLaunchArgument('xbot2_config', default_value=os.path.join(share, 'config', 'xbot2_basic.yaml')),
         DeclareLaunchArgument('modular_description', default_value=os.path.join(get_package_share_directory('concert_examples'), 'concert_example.py')),
         DeclareLaunchArgument('world', default_value=os.path.join(share, 'world', 'world.xml')),
         DeclareLaunchArgument('spawn_z', default_value='1.0'),
