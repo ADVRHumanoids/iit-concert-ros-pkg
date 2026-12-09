@@ -20,7 +20,7 @@ class Uss5RangeRelay(Node):
     def __init__(self):
         super().__init__('uss5_range_relay')
         self._pubs = {}
-        for sensor in SENSORS:
+        for sensor in self.declare_parameter('sensors', SENSORS).value:
             self._pubs[sensor] = self.create_publisher(Range, f'/bosch_uss5/{sensor}', 10)
             self.create_subscription(LaserScan, f'/bosch_uss5/{sensor}/scan',
                                      lambda msg, s=sensor: self._on_scan(s, msg), qos_profile_sensor_data)
