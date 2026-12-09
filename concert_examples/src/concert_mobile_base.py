@@ -2,8 +2,11 @@
 from modular.URDF_writer import *
 
 
+# If launched with --quiet flag, suppress stdout (e.g. for use in ROS2 launch files)
+cli_args = UrdfWriter.parse_generator_cli_args()
+
 # create UrdfWriter object and joint map to store homing values
-urdf_writer = UrdfWriter(speedup=True, floating_base=True)
+urdf_writer = UrdfWriter(speedup=True, floating_base=True, quiet=cli_args.quiet)
 homing_joint_map = {}
 
 # add mobile base
@@ -37,4 +40,4 @@ wheel_data, steering_data = urdf_writer.add_wheel_module(wheel_filename='concert
 homing_joint_map[str(steering_data['name'])] = 0.0
 homing_joint_map[str(wheel_data['name'])] = 0.0
 
-urdf_writer.write_file_to_stdout(homing_joint_map)
+urdf_writer.write_file_to_stdout(homing_joint_map, args=cli_args)

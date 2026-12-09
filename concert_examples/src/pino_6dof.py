@@ -1,8 +1,11 @@
 from modular.URDF_writer import *
 
 
+# If launched with --quiet flag, suppress stdout (e.g. for use in ROS2 launch files)
+cli_args = UrdfWriter.parse_generator_cli_args()
+
 # create UrdfWriter object and joint map to store homing values
-urdf_writer = UrdfWriter(speedup=True)
+urdf_writer = UrdfWriter(speedup=True, quiet=cli_args.quiet)
 homing_joint_map = {}
 
 # urdf_writer.add_table()
@@ -39,4 +42,4 @@ homing_joint_map[str(data['name'])] = 1.5
 urdf_writer.add_simple_ee(0.0, 0.0, 0.189, 0.0)
 
 
-urdf_writer.write_file_to_stdout(homing_joint_map)
+urdf_writer.write_file_to_stdout(homing_joint_map, args=cli_args)
