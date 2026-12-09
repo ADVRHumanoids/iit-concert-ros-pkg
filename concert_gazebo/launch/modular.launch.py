@@ -11,37 +11,34 @@ from concert_common.sensors import robot_sensors, driver_nodes
 
 
 def generate_launch_description():
-    # Declare launch arguments
+    # Launch arguments: concert_mujoco's, then the Gazebo specific ones
     arg_launch_arguments = [
-        DeclareLaunchArgument('gazebo', default_value='true'),
         DeclareLaunchArgument('xbot2', default_value='true'),
         DeclareLaunchArgument('xbot2_gui', default_value='true'),
         DeclareLaunchArgument('xbot2_config', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'config', 'xbot2_basic.yaml')),
         DeclareLaunchArgument('modular_description', default_value=os.path.join(get_package_share_directory('concert_examples'), 'concert_example.py')),
-        DeclareLaunchArgument('realsense', default_value='false'),
-        DeclareLaunchArgument('velodyne', default_value='false'),
+        DeclareLaunchArgument('world', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'world', 'empty_world.sdf')),
+        DeclareLaunchArgument('spawn_z', default_value='1.0'),
         DeclareLaunchArgument('imu', default_value='true'),
+        DeclareLaunchArgument('velodyne', default_value='false'),
+        DeclareLaunchArgument('realsense', default_value='false'),
         DeclareLaunchArgument('ultrasound', default_value='false'),
         DeclareLaunchArgument('drill_camera', default_value='false'),
+        DeclareLaunchArgument('headless', default_value='false'),
+        DeclareLaunchArgument('rviz', default_value='false'),
+        DeclareLaunchArgument('gazebo', default_value='true'),
         DeclareLaunchArgument('use_gpu_ray', default_value='false'),
         DeclareLaunchArgument('paused', default_value='false'),
-        DeclareLaunchArgument('use_sim_time', default_value='true'),
-        DeclareLaunchArgument('gui', default_value='true'),
-        DeclareLaunchArgument('headless', default_value='false'),
-        DeclareLaunchArgument('debug', default_value='false'),
-        DeclareLaunchArgument('physics', default_value='ode'),
         DeclareLaunchArgument('verbose', default_value='false'),
-        DeclareLaunchArgument('extra_gazebo_args', default_value=''),
-        DeclareLaunchArgument('rviz', default_value='false'),
-        DeclareLaunchArgument('world_file', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'world/empty_world.sdf'))
+        DeclareLaunchArgument('use_sim_time', default_value='true'),
     ]
 
 
-    # Construct `gz_args`: -v if verbose, -s if no gui, -r unless paused
+    # Construct `gz_args`: -v if verbose, -s if headless, -r unless paused
     gz_args = [
-        LaunchConfiguration('world_file'),
+        LaunchConfiguration('world'),
         PythonExpression(["' -v' if '", LaunchConfiguration('verbose'), "' == 'true' else ''"]),
-        PythonExpression(["' -s' if '", LaunchConfiguration('gui'), "' == 'false' else ''"]),
+        PythonExpression(["' -s' if '", LaunchConfiguration('headless'), "' == 'true' else ''"]),
         PythonExpression(["'' if '", LaunchConfiguration('paused'), "' == 'true' else ' -r'"]),
     ]
 
@@ -154,7 +151,8 @@ def generate_launch_description():
             package='ros_gz_sim',
             executable='create',
             name='urdf_spawner',
-            parameters=[{'string': ParameterValue(robot_description_gz, value_type=str), 'z': 1.0}]
+            parameters=[{'string': ParameterValue(robot_description_gz, value_type=str),
+                         'z': ParameterValue(LaunchConfiguration('spawn_z'), value_type=float)}]
         ),
         OpaqueFunction(function=sensor_bridges),
     ])

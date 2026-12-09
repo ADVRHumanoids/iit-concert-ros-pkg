@@ -69,6 +69,8 @@ What the Gazebo and MuJoCo simulations share; they differ only in how they talk 
 Gazebo simulation world files, model database, and launch files.
 `config/` holds the XBot2 configuration used in simulation (`xbot2_basic.yaml`, Gazebo HAL).
 The bridges follow the robot's sensors (`concert_common.sensors`).
+Its launch arguments are concert_mujoco's (`world`, `spawn_z`, `headless`, sensors, ...), plus the
+Gazebo specific `gazebo`, `use_gpu_ray`, `paused`, `verbose`, `use_sim_time`.
 
 ### concert_mujoco
 
