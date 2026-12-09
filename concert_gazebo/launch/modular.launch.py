@@ -56,7 +56,7 @@ def generate_launch_description():
     # Robot description commands
     robot_description_gz = Command([
         'python3', ' ', LaunchConfiguration('modular_description'),
-        ' -o urdf --quiet -a gazebo_urdf:=true floating_base:=true',
+        ' -o urdf -a gazebo_urdf:=true floating_base:=true',
         ' realsense:=', LaunchConfiguration('realsense'),
         ' velodyne:=', LaunchConfiguration('velodyne'),
         ' imu:=', LaunchConfiguration('imu'),
@@ -71,7 +71,7 @@ def generate_launch_description():
     # sensor names of the gz model: the bridges follow the robot's modules
     sensor_config_gz = Command([
         'python3', ' ', LaunchConfiguration('modular_description'),
-        ' -o sensors --quiet -a gazebo_urdf:=true floating_base:=true',
+        ' -o sensors -a gazebo_urdf:=true floating_base:=true',
         ' realsense:=', LaunchConfiguration('realsense'),
         ' velodyne:=', LaunchConfiguration('velodyne'),
         ' imu:=', LaunchConfiguration('imu'),
@@ -155,7 +155,7 @@ def generate_launch_description():
 
     robot_description_xbot = Command([
         'python3', ' ', LaunchConfiguration('modular_description'),
-        ' -o urdf --quiet -a gazebo_urdf:=false floating_base:=true',
+        ' -o urdf -a gazebo_urdf:=false floating_base:=true',
         ' realsense:=', LaunchConfiguration('realsense'),
         ' velodyne:=', LaunchConfiguration('velodyne'),
         ' imu:=', LaunchConfiguration('imu'),
@@ -169,7 +169,7 @@ def generate_launch_description():
 
     robot_description_semantic = Command([
         'python3', ' ', LaunchConfiguration('modular_description'),
-        ' -o srdf --quiet -a gazebo_urdf:=false',
+        ' -o srdf -a gazebo_urdf:=false',
         ' realsense:=', LaunchConfiguration('realsense'),
         ' velodyne:=', LaunchConfiguration('velodyne'),
         ' imu:=', LaunchConfiguration('imu'),
