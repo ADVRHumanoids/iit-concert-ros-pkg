@@ -1,16 +1,24 @@
 <?xml version="1.0"?>
 <mujoco xmlns:xacro="http://ros.org/wiki/xacro">
 
-    <!-- VectorNav IMU of the mobile platform on /vectornav/imu, at the rate of the gz sensor -->
-    <reference element="body" name="vectornav_imu_link">
-        <site name="vectornav_imu_link" />
-    </reference>
+    <!-- VectorNav IMU of the mobile platform on /vectornav/imu, at the rate of the gz sensor.
+         One per robot: the driver's topic has no name in it. -->
+    <xacro:macro name="vectornav" params="name">
+        <reference element="body" name="${name}">
+            <site name="${name}" />
+        </reference>
 
-    <sensor>
-        <accelerometer name="vectornav_imu_acc" site="vectornav_imu_link" />
-        <gyro name="vectornav_imu_gyro" site="vectornav_imu_link" />
-    </sensor>
+        <sensor>
+            <accelerometer name="${name}_acc" site="${name}" />
+            <gyro name="${name}_gyro" site="${name}" />
+        </sensor>
 
-    <imu site="vectornav_imu_link" topic="/vectornav/imu" frame_id="vectornav_imu_link" rate="100" />
+        <imu site="${name}" topic="/vectornav/imu" frame_id="${name}" rate="100" />
+    </xacro:macro>
+
+    <xacro:property name="vectornav_names" value="${[n for n in '$(arg vectornav)'.split(',') if n]}" />
+    <xacro:if value="${vectornav_names}">
+        <xacro:vectornav name="${vectornav_names[0]}" />
+    </xacro:if>
 
 </mujoco>

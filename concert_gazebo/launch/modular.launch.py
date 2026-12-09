@@ -5,17 +5,9 @@ from launch.substitutions import LaunchConfiguration, Command, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 import os
-import yaml
 from launch.conditions import IfCondition
 from ament_index_python.packages import get_package_share_directory
-
-
-def _sensor_names(sensors_config, kind):
-    """(variant, name) of the generator's sensor_names[kind]: a list, or a dict of variant -> list."""
-    node = (sensors_config.get('sensor_names') or {}).get(kind) or []
-    if isinstance(node, list):
-        return [('generic', name) for name in node]
-    return [(variant, name) for variant, names in node.items() for name in names]
+from concert_common.sensors import robot_sensors, driver_nodes
 
 
 def generate_launch_description():
@@ -68,57 +60,28 @@ def generate_launch_description():
     on_stderr='ignore'
     )
 
-    # sensor names of the gz model: the bridges follow the robot's modules
-    sensor_config_gz = Command([
-        'python3', ' ', LaunchConfiguration('modular_description'),
-        ' -o sensors -a gazebo_urdf:=true floating_base:=true',
-        ' realsense:=', LaunchConfiguration('realsense'),
-        ' velodyne:=', LaunchConfiguration('velodyne'),
-        ' imu:=', LaunchConfiguration('imu'),
-        ' ultrasound:=', LaunchConfiguration('ultrasound'),
-        ' drill_camera:=', LaunchConfiguration('drill_camera'),
-        ' use_gpu_ray:=', LaunchConfiguration('use_gpu_ray'),
-        ' -r modularbot_gz'
-    ],
-    on_stderr='ignore'
-    )
-
+    # bridges of the robot's sensors: they follow its modules
     def sensor_bridges(context):
-        sensors_config = yaml.safe_load(sensor_config_gz.perform(context)) or {}
-        enabled = {arg: LaunchConfiguration(arg).perform(context).lower() == 'true'
-                   for arg in ('imu', 'velodyne', 'ultrasound', 'realsense', 'drill_camera')}
+        sensors = robot_sensors(context)
         topics = ['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock']
         remappings = []
-        nodes = []
+        nodes = driver_nodes(sensors, LaunchConfiguration('use_sim_time'))
 
-        if enabled['imu']:
-            for variant, imu in _sensor_names(sensors_config, 'imu'):
-                topics.append(f'/{imu}@sensor_msgs/msg/Imu[gz.msgs.IMU')
-                if variant == 'vectornav':
-                    # the VectorNav driver's topic: one vectornav per robot
-                    remappings.append((f'/{imu}', '/vectornav/imu'))
+        for variant, imu in sensors['imu']:
+            topics.append(f'/{imu}@sensor_msgs/msg/Imu[gz.msgs.IMU')
+            if variant == 'vectornav':
+                # the VectorNav driver's topic: one vectornav per robot
+                remappings.append((f'/{imu}', '/vectornav/imu'))
 
-        if enabled['velodyne']:
-            topics += [f'/{lidar}/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked'
-                       for _, lidar in _sensor_names(sensors_config, 'lidar')]
+        topics += [f'/{lidar}/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked'
+                   for _, lidar in sensors['lidar']]
 
-        ultrasounds = [name for _, name in _sensor_names(sensors_config, 'ultrasound')] if enabled['ultrasound'] else []
-        for name in ultrasounds:
+        for _, name in sensors['ultrasound']:
             topics += [f'/bosch_uss5/{name}/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
                        f'/bosch_uss5/{name}/scan/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked']
-        if ultrasounds:
-            # the robot's ultrasounds publish a Range on /bosch_uss5/<sensor>
-            nodes.append(Node(
-                package='concert_gazebo',
-                executable='uss5_range_relay.py',
-                parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time'), 'sensors': ultrasounds}],
-            ))
 
-        # realsense_gazebo_description topics; the drill camera has its own flag
-        cameras = [name for variant, name in _sensor_names(sensors_config, 'camera')
-                   if variant == 'realsense'
-                   and enabled['drill_camera' if name.startswith('drill_camera') else 'realsense']]
-        for camera in cameras:
+        # realsense_gazebo_description topics
+        for camera in [name for variant, name in sensors['camera'] if variant == 'realsense']:
             topics += [
                 f'/{camera}/color/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
                 f'/{camera}/depth/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
@@ -131,19 +94,6 @@ def generate_launch_description():
                 name=f'{camera}_color_bridge',
                 arguments=[f'/{camera}/color/image_raw'],
             ))
-            if camera.startswith('drill_camera'):
-                # the RealSense driver publishes the drill camera depth registered to the color camera
-                nodes.append(Node(
-                    package='depth_image_proc',
-                    executable='register_node',
-                    name=f'{camera}_register',
-                    remappings=[('depth/image_rect', f'/{camera}/depth/image_raw'),
-                                ('depth/camera_info', f'/{camera}/depth/camera_info'),
-                                ('rgb/camera_info', f'/{camera}/color/camera_info'),
-                                ('depth_registered/image_rect', f'/{camera}/aligned_depth_to_color/image_raw'),
-                                ('depth_registered/camera_info', f'/{camera}/aligned_depth_to_color/camera_info')],
-                    parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
-                ))
 
         return [Node(
             package='ros_gz_bridge',
@@ -222,7 +172,7 @@ def generate_launch_description():
     # Xbot2 GUI server
     xbot2_gui_server = ExecuteProcess(
         condition=IfCondition(LaunchConfiguration('xbot2_gui')),
-        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_gazebo'), 'config', 'gui', 'gui_server_config.yaml')],
+        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_common'), 'config', 'gui', 'gui_server_config.yaml')],
         output='log'
     )
 
@@ -239,7 +189,7 @@ def generate_launch_description():
         executable='rviz2',
         name='rviz',
         output='screen',
-        arguments=['-d', os.path.join(get_package_share_directory('concert_gazebo'), 'rviz/concert_sensors.rviz')],
+        arguments=['-d', os.path.join(get_package_share_directory('concert_common'), 'rviz', 'concert_sensors.rviz')],
         parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}]
     )
 

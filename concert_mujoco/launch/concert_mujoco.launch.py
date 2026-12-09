@@ -1,7 +1,6 @@
 import os
 import subprocess
 import tempfile
-import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
@@ -9,6 +8,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from concert_common.sensors import SENSOR_ARGS, robot_sensors, driver_nodes
 
 
 def generate_launch_description():
@@ -32,16 +32,11 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='false'),
     ]
 
-    # Link of each sensor in the URDF: a sensor is enabled only if requested and present
-    sensor_links = {'imu': 'vectornav_imu_link', 'velodyne': 'VLP16_lidar_front',
-                    'realsense': 'D435_camera_front_depth_frame', 'ultrasound': 'ultrasound_fl_sag',
-                    'drill_camera': 'drill_camera_E_depth_frame'}
-
     # The robot model comes from the same modular generator as Gazebo, run once here.
     # xbot2_mujoco converts the URDF to MJCF and merges into it concert_mujoco.xml.xacro
     # (options, sensors) and robot_mjcf.py's output (actuators, joint classes, initial pose).
     def simulator(context):
-        requested = ''.join(f' {s}:=' + LaunchConfiguration(s).perform(context) for s in sensor_links)
+        requested = ''.join(f' {s}:=' + LaunchConfiguration(s).perform(context) for s in SENSOR_ARGS)
         generator = ['python3', LaunchConfiguration('modular_description').perform(context)]
         out_dir = tempfile.mkdtemp(prefix='concert_mujoco_')
         descriptions = {}
@@ -56,9 +51,12 @@ def generate_launch_description():
                 f.write(result.stdout)
             descriptions[kind] = path
 
-        links = {link.get('name') for link in ET.parse(descriptions['urdf']).getroot().iter('link')}
-        enabled = {s: LaunchConfiguration(s).perform(context) == 'true' and link in links
-                   for s, link in sensor_links.items()}
+        # the robot's enabled sensors, by MJCF model (mjcf/concert_sensors.xml.xacro, concert_imu.xml.xacro)
+        sensors = robot_sensors(context)
+        models = {'vectornav': [name for variant, name in sensors['imu'] if variant == 'vectornav'],
+                  'vlp16': [name for variant, name in sensors['lidar'] if variant == 'velodyne'],
+                  'uss5': [name for variant, name in sensors['ultrasound'] if variant == 'bosch_uss5'],
+                  'd435': [name for variant, name in sensors['camera'] if variant == 'realsense']}
         robot_mjcf = os.path.join(get_package_prefix('concert_mujoco'), 'lib', 'concert_mujoco', 'robot_mjcf.py')
 
         cmd = [
@@ -68,7 +66,7 @@ def generate_launch_description():
             '--srdf', descriptions['srdf'],
             '--xml-cmd', 'xacro ' + os.path.join(share, 'mjcf', 'concert_mujoco.xml.xacro')
                          + ' spawn_z:=' + LaunchConfiguration('spawn_z').perform(context)
-                         + ''.join(f' {s}:={str(e).lower()}' for s, e in enabled.items()),
+                         + ''.join(f' {model}:={",".join(names)}' for model, names in models.items()),
             '--xml-cmd', f'python3 {robot_mjcf} {descriptions["urdf"]} {descriptions["srdf"]}',
             '--xml', LaunchConfiguration('world').perform(context),
         ]
@@ -79,9 +77,7 @@ def generate_launch_description():
         actions = [ExecuteProcess(cmd=cmd, additional_env={'PYTHONUNBUFFERED': '1'}, output='screen')]
 
         # The gz depth sensors also publish a cloud on <depth topic>/points
-        cameras = (['D435_camera_front', 'D435_camera_back'] if enabled['realsense'] else []) \
-            + (['drill_camera_E'] if enabled['drill_camera'] else [])
-        for camera in cameras:
+        for camera in models['d435']:
             actions.append(Node(
                 package='depth_image_proc', executable='point_cloud_xyz_node',
                 name=camera + '_points',
@@ -91,26 +87,7 @@ def generate_launch_description():
                 parameters=[{'use_sim_time': True}],
                 output='log',
             ))
-        # The robot's ultrasounds publish a Range on /bosch_uss5/<sensor>
-        if enabled['ultrasound']:
-            actions.append(Node(
-                package='concert_gazebo', executable='uss5_range_relay.py',
-                parameters=[{'use_sim_time': True}],
-                output='log',
-            ))
-        # The RealSense driver publishes the depth registered to the color camera
-        if enabled['drill_camera']:
-            actions.append(Node(
-                package='depth_image_proc', executable='register_node',
-                name='drill_camera_E_register',
-                remappings=[('depth/image_rect', '/drill_camera_E/depth/image_raw'),
-                            ('depth/camera_info', '/drill_camera_E/depth/camera_info'),
-                            ('rgb/camera_info', '/drill_camera_E/color/camera_info'),
-                            ('depth_registered/image_rect', '/drill_camera_E/aligned_depth_to_color/image_raw'),
-                            ('depth_registered/camera_info', '/drill_camera_E/aligned_depth_to_color/camera_info')],
-                parameters=[{'use_sim_time': True}],
-                output='log',
-            ))
+        actions += driver_nodes(sensors, True)
         return actions
 
     # The bridge socket exists once the simulator publishes /clock.
@@ -127,7 +104,7 @@ def generate_launch_description():
 
     xbot2_gui_server = ExecuteProcess(
         condition=IfCondition(LaunchConfiguration('xbot2_gui')),
-        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_gazebo'), 'config', 'gui', 'gui_server_config.yaml')],
+        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_common'), 'config', 'gui', 'gui_server_config.yaml')],
         output='log',
     )
 
@@ -137,7 +114,7 @@ def generate_launch_description():
         executable='rviz2',
         name='rviz',
         output='screen',
-        arguments=['-d', os.path.join(get_package_share_directory('concert_gazebo'), 'rviz', 'concert_sensors.rviz')],
+        arguments=['-d', os.path.join(get_package_share_directory('concert_common'), 'rviz', 'concert_sensors.rviz')],
         parameters=[{'use_sim_time': True}],
     )
 

@@ -12,7 +12,7 @@ ModelInterface:
 # hal
 xbotcore_device_configs:
     mj: $(ros2 pkg prefix --share concert_mujoco)/config/hal/ModularBot_mj.yaml
-    dummy: $(ros2 pkg prefix --share concert_gazebo)/config/hal/ModularBot_dummy.yaml
+    dummy: $(ros2 pkg prefix --share concert_common)/config/hal/ModularBot_dummy.yaml
 
 # define threads to be created
 xbotcore_threads:
@@ -57,7 +57,7 @@ xbotcore_plugins:
           value: [chain_E]
           type: vector<string>
       problem_description:
-          value: $(ros2 pkg prefix --share concert_gazebo)/config/ModularBot_impedance_config.yaml
+          value: $(ros2 pkg prefix --share concert_common)/config/ModularBot_impedance_config.yaml
           type: file
       solver: {value: AlberoImpedance, type: string}
       enable_feedback: {value: true, type: bool}
