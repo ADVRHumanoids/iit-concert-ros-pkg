@@ -1,5 +1,5 @@
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, ExecuteProcess, GroupAction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, ExecuteProcess, GroupAction, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, Command, PythonExpression
 from launch_ros.actions import Node
@@ -7,40 +7,38 @@ from launch_ros.parameter_descriptions import ParameterValue
 import os
 from launch.conditions import IfCondition
 from ament_index_python.packages import get_package_share_directory
+from concert_common.sensors import robot_sensors, driver_nodes
 
 
 def generate_launch_description():
-    # Declare launch arguments
+    # Launch arguments: concert_mujoco's, then the Gazebo specific ones
     arg_launch_arguments = [
-        DeclareLaunchArgument('gazebo', default_value='true'),
         DeclareLaunchArgument('xbot2', default_value='true'),
         DeclareLaunchArgument('xbot2_gui', default_value='true'),
         DeclareLaunchArgument('xbot2_config', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'config', 'xbot2_basic.yaml')),
         DeclareLaunchArgument('modular_description', default_value=os.path.join(get_package_share_directory('concert_examples'), 'concert_example.py')),
-        DeclareLaunchArgument('realsense', default_value='false'),
-        DeclareLaunchArgument('velodyne', default_value='false'),
+        DeclareLaunchArgument('world', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'world', 'empty_world.sdf')),
+        DeclareLaunchArgument('spawn_z', default_value='1.0'),
         DeclareLaunchArgument('imu', default_value='true'),
+        DeclareLaunchArgument('velodyne', default_value='false'),
+        DeclareLaunchArgument('realsense', default_value='false'),
         DeclareLaunchArgument('ultrasound', default_value='false'),
         DeclareLaunchArgument('drill_camera', default_value='false'),
+        DeclareLaunchArgument('headless', default_value='false'),
+        DeclareLaunchArgument('rviz', default_value='false'),
+        DeclareLaunchArgument('gazebo', default_value='true'),
         DeclareLaunchArgument('use_gpu_ray', default_value='false'),
         DeclareLaunchArgument('paused', default_value='false'),
-        DeclareLaunchArgument('use_sim_time', default_value='true'),
-        DeclareLaunchArgument('gui', default_value='true'),
-        DeclareLaunchArgument('headless', default_value='false'),
-        DeclareLaunchArgument('debug', default_value='false'),
-        DeclareLaunchArgument('physics', default_value='ode'),
         DeclareLaunchArgument('verbose', default_value='false'),
-        DeclareLaunchArgument('extra_gazebo_args', default_value=''),
-        DeclareLaunchArgument('rviz', default_value='false'),
-        DeclareLaunchArgument('world_file', default_value=os.path.join(get_package_share_directory('concert_gazebo'), 'world/empty_world.sdf'))
+        DeclareLaunchArgument('use_sim_time', default_value='true'),
     ]
 
 
-    # Construct `gz_args`: -v if verbose, -s if no gui, -r unless paused
+    # Construct `gz_args`: -v if verbose, -s if headless, -r unless paused
     gz_args = [
-        LaunchConfiguration('world_file'),
+        LaunchConfiguration('world'),
         PythonExpression(["' -v' if '", LaunchConfiguration('verbose'), "' == 'true' else ''"]),
-        PythonExpression(["' -s' if '", LaunchConfiguration('gui'), "' == 'false' else ''"]),
+        PythonExpression(["' -s' if '", LaunchConfiguration('headless'), "' == 'true' else ''"]),
         PythonExpression(["'' if '", LaunchConfiguration('paused'), "' == 'true' else ' -r'"]),
     ]
 
@@ -58,6 +56,49 @@ def generate_launch_description():
     ],
     on_stderr='ignore'
     )
+
+    # bridges of the robot's sensors: they follow its modules
+    def sensor_bridges(context):
+        sensors = robot_sensors(context)
+        topics = ['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock']
+        remappings = []
+        nodes = driver_nodes(sensors, LaunchConfiguration('use_sim_time'))
+
+        for variant, imu in sensors['imu']:
+            topics.append(f'/{imu}@sensor_msgs/msg/Imu[gz.msgs.IMU')
+            if variant == 'vectornav':
+                # the VectorNav driver's topic: one vectornav per robot
+                remappings.append((f'/{imu}', '/vectornav/imu'))
+
+        topics += [f'/{lidar}/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked'
+                   for _, lidar in sensors['lidar']]
+
+        for _, name in sensors['ultrasound']:
+            topics += [f'/bosch_uss5/{name}/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+                       f'/bosch_uss5/{name}/scan/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked']
+
+        # realsense_gazebo_description topics
+        for camera in [name for variant, name in sensors['camera'] if variant == 'realsense']:
+            topics += [
+                f'/{camera}/color/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+                f'/{camera}/depth/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
+                f'/{camera}/depth/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
+                f'/{camera}/depth/image_raw/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
+            ]
+            nodes.append(Node(
+                package='ros_gz_image',
+                executable='image_bridge',
+                name=f'{camera}_color_bridge',
+                arguments=[f'/{camera}/color/image_raw'],
+            ))
+
+        return [Node(
+            package='ros_gz_bridge',
+            executable='parameter_bridge',
+            name='ros_gz_bridge',
+            arguments=topics,
+            remappings=remappings,
+        )] + nodes
 
     robot_description_xbot = Command([
         'python3', ' ', LaunchConfiguration('modular_description'),
@@ -110,74 +151,10 @@ def generate_launch_description():
             package='ros_gz_sim',
             executable='create',
             name='urdf_spawner',
-            parameters=[{'string': ParameterValue(robot_description_gz, value_type=str), 'z': 1.0}]
+            parameters=[{'string': ParameterValue(robot_description_gz, value_type=str),
+                         'z': ParameterValue(LaunchConfiguration('spawn_z'), value_type=float)}]
         ),
-        # Bridge for standard topics
-        Node(
-            package='ros_gz_bridge',
-            executable='parameter_bridge',
-            name='ros_gz_bridge',
-            arguments=[
-                # Clock
-                '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
-                # IMU, on the gz topic of the vectornav_imu sensor
-                '/vectornav_imu_link@sensor_msgs/msg/Imu[gz.msgs.IMU',
-                # Velodyne LiDARs
-                '/VLP16_lidar_back/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
-                '/VLP16_lidar_front/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
-            ],
-            remappings=[('/vectornav_imu_link', '/vectornav/imu')],
-        ),
-        # RealSense D435 colour images (realsense_gazebo_description topics)
-        *[Node(
-            package='ros_gz_image',
-            executable='image_bridge',
-            name=f'{camera}_color_bridge',
-            arguments=[f'/{camera}/color/image_raw'],
-        ) for camera in ('D435_camera_front', 'D435_camera_back', 'drill_camera_E')],
-        # RealSense D435 depth, camera infos and clouds; Bosch USS5 ultrasound scans and clouds
-        Node(
-            package='ros_gz_bridge',
-            executable='parameter_bridge',
-            name='ros_gz_sensors_bridge',
-            arguments=[
-                topic
-                for camera in ('D435_camera_front', 'D435_camera_back', 'drill_camera_E')
-                for topic in (
-                    f'/{camera}/color/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
-                    f'/{camera}/depth/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
-                    f'/{camera}/depth/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
-                    f'/{camera}/depth/image_raw/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
-                )
-            ] + [
-                topic
-                for name in ('fl_sag', 'fr_sag', 'rl_sag', 'rr_sag', 'fl_lat', 'fr_lat', 'rl_lat', 'rr_lat')
-                for topic in (
-                    f'/bosch_uss5/ultrasound_{name}/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
-                    f'/bosch_uss5/ultrasound_{name}/scan/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked',
-                )
-            ],
-        ),
-        # The robot's ultrasounds publish a Range on /bosch_uss5/<sensor>
-        Node(
-            condition=IfCondition(LaunchConfiguration('ultrasound')),
-            package='concert_gazebo',
-            executable='uss5_range_relay.py',
-            parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
-        ),
-        # The RealSense driver publishes the drill camera depth registered to the color camera
-        Node(
-            condition=IfCondition(LaunchConfiguration('drill_camera')),
-            package='depth_image_proc',
-            executable='register_node',
-            name='drill_camera_E_register',
-            remappings=[('depth/image_rect', '/drill_camera_E/depth/image_raw'),
-                        ('depth/camera_info', '/drill_camera_E/depth/camera_info'),
-                        ('rgb/camera_info', '/drill_camera_E/color/camera_info'),
-                        ('depth_registered/image_rect', '/drill_camera_E/aligned_depth_to_color/image_raw'),
-                        ('depth_registered/camera_info', '/drill_camera_E/aligned_depth_to_color/camera_info')],
-            parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
-        ),
+        OpaqueFunction(function=sensor_bridges),
     ])
 
     # Xbot2 process
@@ -193,7 +170,7 @@ def generate_launch_description():
     # Xbot2 GUI server
     xbot2_gui_server = ExecuteProcess(
         condition=IfCondition(LaunchConfiguration('xbot2_gui')),
-        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_gazebo'), 'config', 'gui', 'gui_server_config.yaml')],
+        cmd=['xbot2_gui_server', os.path.join(get_package_share_directory('concert_common'), 'config', 'gui', 'gui_server_config.yaml')],
         output='log'
     )
 
@@ -210,7 +187,7 @@ def generate_launch_description():
         executable='rviz2',
         name='rviz',
         output='screen',
-        arguments=['-d', os.path.join(get_package_share_directory('concert_gazebo'), 'rviz/concert_sensors.rviz')],
+        arguments=['-d', os.path.join(get_package_share_directory('concert_common'), 'rviz', 'concert_sensors.rviz')],
         parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}]
     )
 

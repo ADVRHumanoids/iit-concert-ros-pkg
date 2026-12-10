@@ -1,8 +1,7 @@
 <?xml version="1.0"?>
 <mujoco xmlns:xacro="http://ros.org/wiki/xacro">
 
-    <!-- Sensors of the URDF the modular generator writes with velodyne:=, realsense:=, ultrasound:=,
-         drill_camera:=.
+    <!-- Sensors of the URDF the modular generator writes, by model: the vlp16:=, uss5:=, d435:= names.
          Geometry, rates and topics are those of the gz sensors in that URDF.
          Lidar rays see geom groups 0, 2 and 4: the world and the robot's moving parts (arms,
          steering, wheels), not the base and sensor housings around the sensors (group 3).
@@ -53,29 +52,16 @@
               geom_groups="0 1 2" />
     </xacro:macro>
 
-    <xacro:if value="$(arg velodyne)">
-        <xacro:vlp16 name="VLP16_lidar_front" />
-        <xacro:vlp16 name="VLP16_lidar_back" />
-    </xacro:if>
+    <!-- calls macro `model` for each name of the comma separated list -->
+    <xacro:macro name="each" params="model names">
+        <xacro:if value="${names}">
+            <xacro:call macro="${model}" name="${names[0]}" />
+            <xacro:each model="${model}" names="${names[1:]}" />
+        </xacro:if>
+    </xacro:macro>
 
-    <xacro:if value="$(arg ultrasound)">
-        <xacro:uss5 name="ultrasound_fl_sag" />
-        <xacro:uss5 name="ultrasound_fr_sag" />
-        <xacro:uss5 name="ultrasound_rl_sag" />
-        <xacro:uss5 name="ultrasound_rr_sag" />
-        <xacro:uss5 name="ultrasound_fl_lat" />
-        <xacro:uss5 name="ultrasound_fr_lat" />
-        <xacro:uss5 name="ultrasound_rl_lat" />
-        <xacro:uss5 name="ultrasound_rr_lat" />
-    </xacro:if>
-
-    <xacro:if value="$(arg realsense)">
-        <xacro:d435 name="D435_camera_front" />
-        <xacro:d435 name="D435_camera_back" />
-    </xacro:if>
-
-    <xacro:if value="$(arg drill_camera)">
-        <xacro:d435 name="drill_camera_E" />
-    </xacro:if>
+    <xacro:each model="vlp16" names="${[n for n in '$(arg vlp16)'.split(',') if n]}" />
+    <xacro:each model="uss5" names="${[n for n in '$(arg uss5)'.split(',') if n]}" />
+    <xacro:each model="d435" names="${[n for n in '$(arg d435)'.split(',') if n]}" />
 
 </mujoco>

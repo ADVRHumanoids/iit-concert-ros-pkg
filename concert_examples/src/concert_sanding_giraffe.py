@@ -3,8 +3,11 @@ from modular.URDF_writer import UrdfWriter
 is_floating_base = True
 
 
+# If launched with --quiet flag, suppress stdout (e.g. for use in ROS2 launch files)
+cli_args = UrdfWriter.parse_generator_cli_args()
+
 # create UrdfWriter object and joint map to store homing values
-urdf_writer = UrdfWriter(speedup=True, floating_base=is_floating_base)
+urdf_writer = UrdfWriter(speedup=True, floating_base=is_floating_base, quiet=cli_args.quiet)
 homing_joint_map = {}
 
 # add mobile base
@@ -85,4 +88,4 @@ data = urdf_writer.add_module('sanding/passive_ee_sanding_giraffe_disk.json', of
 # data = urdf_writer.add_module('concert/passive_end_effector_sanding_foo.json')
 
 
-urdf_writer.write_file_to_stdout(homing_joint_map)
+urdf_writer.write_file_to_stdout(homing_joint_map, args=cli_args)

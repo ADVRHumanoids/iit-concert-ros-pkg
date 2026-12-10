@@ -83,4 +83,4 @@ urdf_writer.add_module('concert/module_drill_concert.json')
 urdf_writer.add_drillbit(length=0.27, radius=0.012, mass=0.1)
 
 
-urdf_writer.write_file_to_stdout(homing_joint_map)
+urdf_writer.write_file_to_stdout(homing_joint_map, args=cli_args)
